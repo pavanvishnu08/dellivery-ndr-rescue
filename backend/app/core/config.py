@@ -1,0 +1,63 @@
+"""Environment-based application settings."""
+
+from functools import lru_cache
+from typing import Literal
+
+from pydantic import Field, SecretStr, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Typed configuration loaded strictly from environment variables."""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        case_sensitive=False,
+    )
+
+    app_name: str = "Dellivery NDR Rescue"
+    app_env: Literal["development", "staging", "production", "test"] = "development"
+    app_version: str = "0.1.0"
+    log_level: str = "INFO"
+
+    # Comma-separated string in env so deployment platforms (e.g. Render) stay simple
+    cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+
+    # PostgreSQL connection string (empty permitted on Day 1 local startup)
+    database_url: str | None = Field(default=None)
+    db_echo: bool = False
+
+    # External secrets (backend-only, never logged or returned to frontend)
+    gemini_api_key: SecretStr | None = None
+    gemini_model: str = "gemini-2.5-flash"
+
+    tms_base_url: str = "https://d2fx6o52qv8n2b.cloudfront.net"
+    tms_api_key: SecretStr | None = None
+    tms_rate_limit_per_min: int = Field(default=25, ge=1, le=30)
+    tms_timeout_seconds: float = Field(default=15.0, gt=0.0, le=60.0)
+
+    pii_hash_salt: SecretStr | None = None
+
+    @field_validator("database_url", mode="before")
+    @classmethod
+    def _empty_db_url_to_none(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    @field_validator("log_level")
+    @classmethod
+    def _normalize_log_level(cls, value: str) -> str:
+        return value.strip().upper()
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    """Return cached settings instance."""
+    return Settings()
