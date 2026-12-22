@@ -2,8 +2,8 @@
 
 AI-powered Non-Delivery Report (NDR) resolution system foundation — built with a modular monolith architecture (FastAPI + PostgreSQL/SQLAlchemy + Gemini + React/Vite/TypeScript/Tailwind CSS).
 
-> **Status: Day 1 Foundation Complete.**  
-> No real TMS writes, WhatsApp integration, or full AI agent execution are enabled yet. See [ARCHITECTURE.md](ARCHITECTURE.md) and `docs/` for the full engineering blueprint.
+> **Status: Day 2 TMS Integration Complete.**  
+> Reusable TMS client, rate limiter (<=30 req/min), retries with backoff/`Retry-After`, idempotent action persistence & reconciliation, webhook receiver (`POST /api/webhooks/tms`), SQLAlchemy models, and Alembic migration are implemented and tested. AI agent work begins on Day 3. See [ARCHITECTURE.md](ARCHITECTURE.md) and [docs/tms_integration_plan.md](docs/tms_integration_plan.md).
 
 ---
 
@@ -16,13 +16,14 @@ dellivery-ndr-rescue/
     app/
       main.py               # FastAPI entrypoint, CORS, exception handlers, middleware
       core/                 # Settings, structured JSON logging, PII masking, errors
-      api/                  # HTTP routers (Day 1: GET /health)
-      models/               # SQLAlchemy ORM base (domain models land in Day 2)
-      schemas/              # Pydantic DTOs
-      services/             # Deterministic business logic & policy rules (Day 2+)
-      integrations/         # TMS API client, rate limiter, retries (Day 2+)
-      agents/               # PII redactor & Gemini intent extractor (Day 2+)
+      api/                  # HTTP routers (GET /health, POST /api/webhooks/tms)
+      models/               # SQLAlchemy ORM models (brand, shipment, ndr, actions, timeline, webhooks)
+      schemas/              # Pydantic DTOs including observed TMS schemas (tms.py)
+      services/             # ndr_service, shipment_service, pincode_service, tms_action_service, pii_utils
+      integrations/         # DelliveryTMSClient, rate limiter (<=30/min), typed TMS errors
+      agents/               # PII redactor & Gemini intent extractor (Day 3+)
       database/             # SQLAlchemy engine, session factory, DB ping
+    alembic/                # Alembic migrations (0001_day2_tms_integration.py)
   docs/
     discovery.md            # Two-page pilot discovery document
     data_analysis.md        # Exact stats from 2,000 NDR events & 300 conversations
@@ -86,11 +87,25 @@ npm run dev
 
 Open `http://localhost:5173`. The shell pings `GET /health` on load (via `VITE_API_BASE_URL`, defaulting to `http://localhost:8000`).
 
-### 4. Automated Tests
+### 4. Database Migrations (PostgreSQL)
+```bash
+cd backend
+alembic upgrade head
+```
+
+### 5. Automated Tests
 From `dellivery-ndr-rescue/`:
 ```bash
-pytest
+pytest -v
+
+# Optional non-destructive live sandbox smoke test (requires TMS_API_KEY)
+$env:RUN_LIVE_TMS_TESTS="1"
+$env:TMS_API_KEY="<your-sandbox-key>"
+pytest tests/test_tms_sandbox_live.py -v
 ```
+
+### 6. Sandbox Provisioning
+See [docs/tms_integration_plan.md](docs/tms_integration_plan.md) for creating a tenant (`POST /v1/sandbox/tenants`), polling NDRs, inspecting shipments, creating test NDRs, and registering webhooks.
 
 ---
 

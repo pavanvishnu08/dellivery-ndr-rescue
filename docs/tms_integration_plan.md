@@ -1,121 +1,143 @@
-# TMS Integration Plan — Dellivery NDR Rescue
+# TMS Integration Plan & Sandbox Reference — Dellivery NDR Rescue
 
-> **Day 1 Constraint:** **No real TMS writes** are performed on Day 1. This document captures strictly what is supplied in the pilot pack (`README.md`, `client_brief.md`, `kickoff_transcript.md`). Undocumented endpoint paths and response schemas are intentionally **not invented** and are flagged as `TBD — verify from live TMS OpenAPI docs`.
+> **Updated Day 2 (2026-12-22):** Verified verbatim against the official sandbox docs at `https://d2fx6o52qv8n2b.cloudfront.net/` and live read/write response probes against isolated throwaway sandbox tenants. Zero fields or response schemas are invented.
 
 ---
 
-## 1. Supplied Sandbox Details
+## 1. Authentication & Environment
 
 - **Base URL:** `https://d2fx6o52qv8n2b.cloudfront.net`
-- **Documentation URL:** `https://d2fx6o52qv8n2b.cloudfront.net/`
-- **Tenant Provisioning Endpoint (documented in `README.md`):**
-  - `POST /v1/sandbox/tenants`
-  - Purpose: Creates an isolated sandbox API key seeded with a fresh copy of the 2,000 NDR events (with tenant-specific AWB and NDR ID prefixes and fresh attempt timestamps).
-  - Request/response schema: **TBD — verify from live TMS OpenAPI docs at `/`.**
+- **Auth Header:** `Authorization: Bearer <key>`
+- **Backend-Only Rule:** Store `TMS_API_KEY` only in `.env` / Render Secrets. Never expose it to `frontend/`, API responses, or logs (enforced via `SecretStr`, SHA-256 key hashing in the rate limiter, and `PIIMaskingFilter`).
 
----
-
-## 2. Capabilities Referenced in Pilot Pack (Exact Paths & Schemas TBD)
-
-The following capabilities were explicitly confirmed during the kick-off call (`kickoff_transcript.md`) and client brief (`client_brief.md`), without exact URI paths or JSON response schemas:
-
-| Capability | Source Reference | Notes / Operational Requirement | Exact Path & Response Schema |
-|---|---|---|---|
-| **Create sandbox tenant / key** | `README.md` | `POST /v1/sandbox/tenants` | Response schema `TBD` |
-| **Poll NDR feed** | `kickoff_transcript.md` | Paginated, **50 records per page**; primary source of truth because webhooks drop events. | `TBD — verify at /` |
-| **Webhook delivery** | `kickoff_transcript.md` | Exists, **unreliable / drops events**; treat as latency hint only. | `TBD — verify at /` |
-| **Pincode serviceability check** | `kickoff_transcript.md` | Must be called **before** writing an address update; TMS rejects unserviceable pincodes. | `TBD — verify at /` |
-| **Schedule re-attempt** | `client_brief.md`, `kickoff_transcript.md` | Today to +3 days, no Sundays, slots: `morning`, `afternoon`, `evening`. **Requires `Idempotency-Key`.** | `TBD — verify at /` |
-| **Update delivery address** | `client_brief.md`, `kickoff_transcript.md` | Requires house/flat number, landmark, and verified serviceable pincode. **Requires `Idempotency-Key`.** | `TBD — verify at /` |
-| **Switch COD → Prepaid (payment link)** | `client_brief.md`, `kickoff_transcript.md` | TMS sends payment link; never offer discounts. **Requires `Idempotency-Key`.** | `TBD — verify at /` |
-| **Mark RTO** | `kickoff_transcript.md` | Triggered after confirmed refusal ("never ordered" / "don't want"). **Requires `Idempotency-Key`.** | `TBD — verify at /` |
-| **Customer opt-out (`STOP`)** | `kickoff_transcript.md` | Must call opt-out endpoint immediately and never message again. | `TBD — verify at /` |
-| **Fetch shipment / delivery status** | `client_brief.md` | Needed to distinguish *scheduled re-attempt* from *delivered shipment* for pilot KPIs. | `TBD — verify at /` |
-
----
-
-## 3. Authentication
-
-- API key provisioned per tenant via `POST /v1/sandbox/tenants` (or passed per evaluator request in `POST /api/eval/conversations`).
-- Exact HTTP header name (e.g., `X-API-Key` vs `Authorization: Bearer`) is **TBD — confirm from `/` docs** before implementing `backend/app/integrations/tms_client.py`.
-- **Security rules:**
-  - Store `TMS_API_KEY` only in backend environment variables (`.env` locally, Render Secrets in production).
-  - **Never** expose `TMS_API_KEY` to `frontend/`, API responses, or logs.
-  - Per-request evaluator keys remain strictly in server memory / short-lived masked context and are scrubbed by the log filter.
-
----
-
-## 4. Rate Limits
-
-- **Documented limit:** **30 requests per minute per API key** (`kickoff_transcript.md`).
-- **Enforcement strategy (Day 2+):**
-  - Implement an in-process async token-bucket limiter keyed by tenant API key hash, capped defensively at **25 req/min** (5 req/min headroom for burst safety / priority writes).
-  - Priority order when saturated:
-    1. `opt_out` compliance writes
-    2. Customer-confirmed write-backs (`reattempt`, `address_update`, `prepaid`, `rto`)
-    3. Pincode serviceability checks
-    4. Background NDR feed polling
-  - Honour `Retry-After` header if returned on HTTP `429` responses.
-
----
-
-## 5. Pagination (NDR Feed Polling)
-
-- **Page size:** **50 events per page** (`kickoff_transcript.md`).
-- **Polling strategy (Day 2+):**
-  - Cursor or page/offset parameter names: **TBD — verify from `/` docs.**
-  - Poll sequentially within the rate-limit budget (at 25 req/min, reading all 2,000 events takes **40 pages ≈ 1.6 minutes** for an initial backfill).
-  - Stop incremental polling once all events on a page already exist locally (`ndr_id` dedupe) and overlap buffer is clear.
-  - Deduplicate every event using `UNIQUE (ndr_id)` in `ndr_events`.
-
----
-
-## 6. Retry Strategy
-
-The TMS sandbox is explicitly documented as slow and returning intermittent HTTP `500` errors.
-
-| Failure Type | Retry? | Strategy |
+| Environment Variable | Default | Purpose |
 |---|---|---|
-| `GET` / read timeouts, HTTP `502`, `503`, `504`, `500` | Yes | Exponential backoff with jitter (e.g., `1s`, `2s`, `4s`, `8s`, max 4 attempts). |
-| HTTP `429` (rate limit) | Yes | Respect `Retry-After` header if present, else back off with jitter. |
-| Write timeouts / HTTP `500` **with `Idempotency-Key`** | Yes | Retry using the **exact same persisted `Idempotency-Key`** from `shipment_actions`. |
-| Write **without** `Idempotency-Key` | **NO (blocked)** | Integration client must raise a hard error before issuing any mutating request lacking a key. |
-| HTTP `400`, `401`, `403`, `404`, `422` (validation / auth / unserviceable pincode) | No | Mark `FAILED_TERMINAL`, record sanitized error on `shipment_timeline`, and return corrective prompt or escalate to ops. |
-
-- **Timeout budgets:** Connect timeout `5s`, read timeout `15s` (tunable via env vars).
-- **Circuit breaker (Day 2+):** Pause background polling temporarily after consecutive 5xx failures while keeping urgent queue persisted safely in PostgreSQL.
-
----
-
-## 7. Idempotency Strategy
-
-> From `kickoff_transcript.md`: *"If you send an Idempotency-Key header we dedupe on our side. If you don't, we don't."*
-
-1. Every mutating TMS request (`reattempt`, `address_update`, `prepaid`, `rto`, `opt_out`) **requires** the `Idempotency-Key` HTTP header.
-2. Key format (generated and persisted in `shipment_actions.idempotency_key` *before* sending the HTTP request):
-   ```
-   ndr:{ndr_id}:act:{action_type}:v:{payload_sha256_12}
-   ```
-3. All retries for the same `shipment_actions` row reuse the exact stored key.
-4. A PostgreSQL partial unique index on `(ndr_event_id, action_type)` WHERE `status IN ('PENDING', 'IN_FLIGHT', 'SUCCEEDED')` prevents concurrent double-submissions locally.
+| `TMS_BASE_URL` | `https://d2fx6o52qv8n2b.cloudfront.net` | TMS API base URL |
+| `TMS_API_KEY` | *(empty)* | Bearer token (backend-only) |
+| `TMS_RATE_LIMIT_PER_MIN` | `25` (hard cap `30`) | Per-key sliding-window rate limit |
+| `TMS_CONNECT_TIMEOUT_SECONDS` | `5.0` | HTTP connect timeout |
+| `TMS_TIMEOUT_SECONDS` | `15.0` | HTTP request/read timeout |
+| `TMS_MAX_RETRIES` | `3` | Max retries for 5xx / 429 / timeouts / transport errors |
+| `TMS_RETRY_BASE_DELAY_SECONDS` | `0.5` | Base delay for exponential backoff with jitter |
+| `TMS_WEBHOOK_URL` | *(empty)* | Public HTTPS URL for `POST /v1/webhooks` |
 
 ---
 
-## 8. Webhook Plan
+## 2. Documented Endpoints & Observed Response Schemas
 
-Because Karan confirmed the TMS webhook **sometimes drops events**, webhooks are designed as a **supplementary low-latency signal**, never the sole ingestion mechanism:
+| Method & Path | Request Payload | Observed Status & Response Schema |
+|---|---|---|
+| `POST /v1/sandbox/tenants` | `{"name": "..."}` | `201`: `{"tenant_id": str, "api_key": str, "ndr_events": int}` |
+| `GET /v1/ndr?status=open\|closed&page=1&per_page=50` | — | `200`: `{"data": [NDREvent...], "page": int, "per_page": int, "total": int, "next_page": int \| null}` |
+| `GET /v1/ndr?awb={awb}` | — | `200`: same page wrapper; observed extra `"status": str` on item |
+| `GET /v1/shipments/{awb}` | — | `200`: `{"awb": str, "brand": str, "status": str, "payment_mode": str, "cod_amount": int, "address": {line1, city, pincode, landmark?}, "next_attempt": {date, slot} \| null, "opted_out": bool, "timeline": [{at, event, detail}]}` |
+| `POST /v1/shipments/{awb}/reattempt` | `{"date": "YYYY-MM-DD", "slot": "morning\|afternoon\|evening", "note": "..."}` | `200`: `TMSWriteResponse` (`awb`, `status`, `next_attempt`, `address`, `payment_mode`, `payment_link`, `opted_out`) |
+| `POST /v1/shipments/{awb}/address` | `{"line1", "landmark", "city", "pincode"}` | `200`: `TMSWriteResponse` (`address` now includes `landmark`) |
+| `POST /v1/shipments/{awb}/payment-mode` | `{"mode": "prepaid"}` | `200`: `TMSWriteResponse` (`payment_link: str`) |
+| `POST /v1/shipments/{awb}/rto` | `{"reason": "..."}` | `200`: `TMSWriteResponse` |
+| `POST /v1/shipments/{awb}/opt-out` | `{}` | `200`: `TMSWriteResponse` (`opted_out: true`) |
+| `GET /v1/pincodes/{pincode}` | — | `200`: `{"pincode": str, "valid": bool, "serviceable": bool}` (returns `200` with `false/false` on invalid 5-digit pincodes like `41102`) |
+| `POST /v1/webhooks` | `{"url": "..."}` | `200`: `{"url": str}` |
+| `POST /v1/sandbox/ndr` | `{"reason_code", "language", "customer_name"}` | `201`: `NDREvent` (`ndr_id`, `awb`, `brand`, `reason_code`, `courier_remark`, `attempt_no`, `attempted_at`, `payment_mode`, `cod_amount`, `customer`, `address`, `items`) |
 
-1. Expose `POST /api/webhooks/tms` (Day 2+ once payload/signature spec is confirmed).
-2. Verify authenticity (HMAC signature / shared secret if supported by TMS).
-3. Persist incoming event immediately via `ndr_events` with `source = 'WEBHOOK'`, deduplicating on `ndr_id` (`ON CONFLICT DO NOTHING`).
-4. Return `202 Accepted` quickly; process conversation initiation asynchronously so slow downstream calls never trigger webhook storms.
-5. Continue periodic feed polling to catch any events dropped by webhooks.
+**Observed Error Envelope:**
+```json
+{"error": {"code": "UNAUTHORIZED", "message": "Missing or invalid API key"}}
+```
+Example observed errors: `401 UNAUTHORIZED`, `404 NOT_FOUND`.
 
 ---
 
-## 9. Day 2 Pre-Implementation Checklist
+## 3. Pagination, Rate Limits, Retries & Error Classification
 
-- [ ] Inspect live OpenAPI docs at `https://d2fx6o52qv8n2b.cloudfront.net/` to fill every `TBD` path, auth header, pagination parameter, and response schema.
-- [ ] Provision a dedicated dev sandbox API key via `POST /v1/sandbox/tenants` and store it only in local `.env`.
-- [ ] Implement `backend/app/integrations/tms_client.py` with HTTPX, rate limiter, retry policy, and mandatory `Idempotency-Key` guard.
-- [ ] Write mocked HTTPX integration tests covering `429`, `500` retries with identical `Idempotency-Key`, unserviceable pincode rejection, and duplicate webhook/poll handling.
+- **Pagination (`iter_ndr_pages` / `fetch_all_ndr_events`):**
+  - Loops sequentially until `next_page` is `null` (never assumes page 1 contains everything).
+  - Handles empty `data: []` pages safely.
+  - Guards against circular `next_page` loops (`TMSPaginationError`) and non-positive values.
+  - Deduplicates locally on `ndr_id` and `(shipment_id, attempt_no)`.
+- **Rate Limiting (`AsyncKeyedRateLimiter`):**
+  - Sliding-window per-API-key-hash limiter capped at **<= 30 req/min** (default **25 req/min** safety margin).
+  - Raw API keys are SHA-256 hashed before entering limiter memory.
+- **Retry Policy:**
+  - **Retried:** `5xx` (`TMSServerError`), `429` (`TMSRateLimitError` honoring numeric `Retry-After`), timeouts (`TMSTimeoutError`), and transport drops (`TMSNetworkError`) with exponential backoff + jitter.
+  - **NOT retried:** `400/422` (`TMSValidationError`), `401/403` (`TMSAuthError`), `404` (`TMSNotFoundError`), `409` (`TMSConflictError`).
+- **Timeouts:** Separate connect timeout (`5s`) and read/request timeout (`15s`).
+
+---
+
+## 4. Idempotency & Unknown-Outcome Reconciliation
+
+All 5 shipment write endpoints accept `Idempotency-Key`, and live sandbox replay verified `POST /reattempt` with the same key returns the exact same `200` response without double-booking.
+
+`TMSActionService` enforces this 6-step lifecycle with persisted states `pending`, `processing`, `succeeded`, `failed`, `unknown`:
+
+1. Generate deterministic key: `ndr:{logical_ref}:act:{action_type}:v:{payload_sha256_12}`.
+2. Persist `shipment_actions` row (`pending`) **before** calling TMS. Reusing the same logical action always returns the existing row & key.
+3. Move to `processing`, increment `attempt_count`, commit.
+4. Execute HTTP write with `Idempotency-Key` header (blocked locally by `TMSMissingIdempotencyKeyError` if blank):
+   - `2xx` → `succeeded` + update `shipments` + append `shipment_timeline`.
+   - Non-retryable `4xx` → `failed`.
+   - Timeout / network error / exhausted `5xx` or `429` → `unknown`.
+5. `reconcile_action(action_id)` fetches `GET /v1/shipments/{awb}`, syncs timeline, and promotes `unknown` → `succeeded` when TMS state confirms the write landed.
+6. `retry_action(action_id, raw_payload)` retries strictly with the **exact same stored `idempotency_key`**.
+
+---
+
+## 5. Sandbox Setup Guide (Non-Destructive)
+
+### 5.1 Provision an Isolated Sandbox Tenant
+```powershell
+Invoke-RestMethod -Method Post `
+  -Uri "https://d2fx6o52qv8n2b.cloudfront.net/v1/sandbox/tenants" `
+  -ContentType "application/json" `
+  -Body '{"name":"dellivery-ndr-rescue-dev"}'
+```
+Save the returned `api_key` into local `dellivery-ndr-rescue/.env` as `TMS_API_KEY=<key>`. Never commit `.env` or paste the key into frontend code.
+
+### 5.2 Retrieve NDR Records & Inspect Shipment Status
+```powershell
+$headers = @{ Authorization = "Bearer $env:TMS_API_KEY" }
+Invoke-RestMethod -Uri "https://d2fx6o52qv8n2b.cloudfront.net/v1/ndr?status=open&page=1&per_page=50" -Headers $headers
+Invoke-RestMethod -Uri "https://d2fx6o52qv8n2b.cloudfront.net/v1/shipments/<AWB>" -Headers $headers
+Invoke-RestMethod -Uri "https://d2fx6o52qv8n2b.cloudfront.net/v1/pincodes/560038" -Headers $headers
+```
+
+### 5.3 Create a Synthetic Test NDR
+```powershell
+Invoke-RestMethod -Method Post `
+  -Uri "https://d2fx6o52qv8n2b.cloudfront.net/v1/sandbox/ndr" `
+  -Headers $headers -ContentType "application/json" `
+  -Body '{"reason_code":"CUSTOMER_NOT_REACHABLE","language":"en","customer_name":"Sandbox Test"}'
+```
+
+### 5.4 Register a Webhook Receiver
+```powershell
+Invoke-RestMethod -Method Post `
+  -Uri "https://d2fx6o52qv8n2b.cloudfront.net/v1/webhooks" `
+  -Headers $headers -ContentType "application/json" `
+  -Body '{"url":"https://<your-public-host>/api/webhooks/tms"}'
+```
+
+### 5.5 Run Opt-In Live Read-Only Smoke Test
+```powershell
+$env:RUN_LIVE_TMS_TESTS = "1"
+$env:TMS_API_KEY = "<your-sandbox-key>"
+pytest tests/test_tms_sandbox_live.py -v
+```
+
+---
+
+## 6. Webhook Receiver (`POST /api/webhooks/tms`) & Known Limitations
+
+- Accepts `ndr.created` payloads validated against `WebhookNDRCreatedRequest` (`event: "ndr.created"`, `data: TMSNDREvent`).
+- Persists deduplicated receipts in `webhook_events`, upserts `shipments` / `ndr_events` with PII-redacted payloads, and appends `shipment_timeline`.
+- Returns `202 Accepted` for new deliveries, `200 OK` (`duplicate: true`) for duplicates, `422` for invalid/unsupported events, `503` if `DATABASE_URL` is unset.
+
+> [!WARNING]
+> **Undocumented Webhook Security & Envelope Limitation:** The supplied TMS sandbox docs state `POST /v1/webhooks {"url"}` delivers `ndr.created` events, but **do not document** a signing header, HMAC secret, IP allowlist, or explicit wrapper JSON envelope (we accept `{"event": "ndr.created", "data": <NDREvent>}`). No speculative signature scheme was invented. Treat webhooks solely as low-latency hints and keep paginated `GET /v1/ndr` polling as the source of truth.
+
+---
+
+## 7. Known Rules & Constraints
+- **Re-attempt dates:** today to +3 days ahead (IST), **never Sunday** (validated in `validate_reattempt_date`).
+- **Scheduled re-attempt ≠ delivered shipment:** `shipment_actions` records the attempt; only TMS status `DELIVERED` sets `shipments.delivered_at`.

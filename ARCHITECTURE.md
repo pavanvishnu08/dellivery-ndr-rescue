@@ -70,13 +70,13 @@ flowchart TB
 
 | Module | Directory | Responsibility | Prohibited |
 |---|---|---|---|
-| **API Layer** | `backend/app/api/` | HTTP routing, request/response validation via Pydantic, status codes, CORS. | Direct SQL, raw Gemini calls, TMS HTTP calls. |
+| **API Layer** | `backend/app/api/` | HTTP routing (`GET /health`, `POST /api/webhooks/tms`), request/response validation via Pydantic, status codes, CORS. | Direct SQL, raw Gemini calls, TMS HTTP calls. |
 | **Core** | `backend/app/core/` | Environment settings, structured logging, PII masking filter, custom exceptions, security helpers. | Domain workflow rules. |
-| **Schemas** | `backend/app/schemas/` | Pydantic DTOs for API inputs/outputs and internal validated action contracts. | Persistence logic. |
-| **Business Logic** | `backend/app/services/` | State machine, deterministic validation (dates, Sundays, slots, pincodes, explicit confirmation, opt-out, no-promise guardrails), human takeover, reminder rules. | Unvalidated execution of raw LLM output. |
-| **AI Agent** | `backend/app/agents/` | Language detection, PII redaction, Gemini prompt orchestration, structured intent/entity parsing (Day 2+). | **Executing TMS writes**, holding TMS API keys, committing DB state transitions directly. |
-| **TMS Integration** | `backend/app/integrations/` | Typed HTTP client for Dellivery TMS, token-bucket rate limiter (30 req/min), exponential backoff retries, `Idempotency-Key` header enforcement (Day 2+). | Business policy decisions. |
-| **Database & Models** | `backend/app/database/`, `backend/app/models/` | SQLAlchemy engine/session management, ORM entities, append-only timeline enforcement. | External network calls. |
+| **Schemas** | `backend/app/schemas/` | Pydantic DTOs for API inputs/outputs, observed TMS contracts (`tms.py`), and internal action contracts. | Persistence logic. |
+| **Business Logic** | `backend/app/services/` | Day 2 TMS services (`ndr_service.py`, `shipment_service.py`, `pincode_service.py`, `tms_action_service.py`, `pii_utils.py`); Day 3+ conversation state machine & guardrails. | Unvalidated execution of raw LLM output. |
+| **AI Agent** | `backend/app/agents/` | Language detection, PII redaction, Gemini prompt orchestration, structured intent/entity parsing (Day 3+). | **Executing TMS writes**, holding TMS API keys, committing DB state transitions directly. |
+| **TMS Integration** | `backend/app/integrations/` | `DelliveryTMSClient` (`tms_client.py`), typed errors (`tms_errors.py`), sliding-window rate limiter (`rate_limiter.py`, ≤30 req/min), retries with `Retry-After`/jitter, mandatory `Idempotency-Key`. | Business policy decisions. |
+| **Database & Models** | `backend/app/database/`, `backend/app/models/`, `backend/alembic/` | SQLAlchemy 2.0 models (`BrandConfiguration`, `Shipment`, `NDREvent`, `ShipmentAction`, `ShipmentTimeline`, `WebhookEvent`), Alembic migration `0001_day2_tms_integration`, append-only timeline enforcement. | External network calls. |
 | **Background Tasks** | `backend/app/services/` (worker entrypoint in Day 2+) | Periodic NDR feed polling (50/page), single reminder dispatch, retry queue sweep. | Bypassing idempotency or opt-out checks. |
 | **Evaluation System** | `eval/` | Harness executing the 300 `sample_conversations.jsonl` scenarios against evaluator endpoints and computing action/guardrail accuracy. | Modifying source pilot-pack datasets. |
 

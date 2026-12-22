@@ -1,5 +1,34 @@
-"""External system integrations (Day 2+).
+"""TMS integration package."""
 
-Planned: Dellivery TMS client with rate limiting (<=30 req/min), retries, and
-mandatory Idempotency-Key headers on every write.
-"""
+from app.integrations.rate_limiter import AsyncKeyedRateLimiter, hash_api_key
+from app.integrations.tms_client import DelliveryTMSClient
+from app.integrations.tms_errors import (
+    TMSAuthError,
+    TMSConflictError,
+    TMSError,
+    TMSMissingIdempotencyKeyError,
+    TMSNetworkError,
+    TMSNotFoundError,
+    TMSPaginationError,
+    TMSRateLimitError,
+    TMSServerError,
+    TMSTimeoutError,
+    TMSValidationError,
+)
+
+__all__ = [
+    "AsyncKeyedRateLimiter",
+    "DelliveryTMSClient",
+    "TMSAuthError",
+    "TMSConflictError",
+    "TMSError",
+    "TMSMissingIdempotencyKeyError",
+    "TMSNetworkError",
+    "TMSNotFoundError",
+    "TMSPaginationError",
+    "TMSRateLimitError",
+    "TMSServerError",
+    "TMSTimeoutError",
+    "TMSValidationError",
+    "hash_api_key",
+]

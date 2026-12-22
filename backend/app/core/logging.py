@@ -14,6 +14,7 @@ SENSITIVE_KEYS = frozenset(
     {
         "phone",
         "customer_phone",
+        "customer_name",
         "mobile",
         "phone_number",
         "email",

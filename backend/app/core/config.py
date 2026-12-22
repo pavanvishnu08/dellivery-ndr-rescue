@@ -36,13 +36,17 @@ class Settings(BaseSettings):
     tms_base_url: str = "https://d2fx6o52qv8n2b.cloudfront.net"
     tms_api_key: SecretStr | None = None
     tms_rate_limit_per_min: int = Field(default=25, ge=1, le=30)
+    tms_connect_timeout_seconds: float = Field(default=5.0, gt=0.0, le=30.0)
     tms_timeout_seconds: float = Field(default=15.0, gt=0.0, le=60.0)
+    tms_max_retries: int = Field(default=3, ge=0, le=6)
+    tms_retry_base_delay_seconds: float = Field(default=0.5, ge=0.0, le=10.0)
+    tms_webhook_url: str | None = Field(default=None)
 
     pii_hash_salt: SecretStr | None = None
 
-    @field_validator("database_url", mode="before")
+    @field_validator("database_url", "tms_webhook_url", mode="before")
     @classmethod
-    def _empty_db_url_to_none(cls, value: object) -> object:
+    def _empty_str_to_none(cls, value: object) -> object:
         if isinstance(value, str) and not value.strip():
             return None
         return value
