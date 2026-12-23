@@ -1,5 +1,18 @@
-"""AI agent layer (Day 2+).
+"""AI agent layer package (intent extraction, guardrails, state machine, cost tracking)."""
 
-Gemini extracts customer intent and structured entities from PII-redacted text
-only. This package must never execute TMS write actions directly.
-"""
+from app.agents.gemini_agent import GeminiNDRAgent, NDRConversationAgent
+from app.agents.state_machine import (
+    ALLOWED_TRANSITIONS,
+    InvalidStateTransitionError,
+    can_transition,
+    validate_transition,
+)
+
+__all__ = [
+    "ALLOWED_TRANSITIONS",
+    "GeminiNDRAgent",
+    "InvalidStateTransitionError",
+    "NDRConversationAgent",
+    "can_transition",
+    "validate_transition",
+]

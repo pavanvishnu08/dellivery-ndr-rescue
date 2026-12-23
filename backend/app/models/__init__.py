@@ -2,7 +2,12 @@
 
 from app.models.base import Base, TimestampMixin
 from app.models.entities import (
+    CONVERSATION_STATES,
+    AIUsageLog,
     BrandConfiguration,
+    Conversation,
+    CustomerOptOut,
+    Message,
     NDREvent,
     Shipment,
     ShipmentAction,
@@ -11,8 +16,13 @@ from app.models.entities import (
 )
 
 __all__ = [
+    "AIUsageLog",
     "Base",
     "BrandConfiguration",
+    "CONVERSATION_STATES",
+    "Conversation",
+    "CustomerOptOut",
+    "Message",
     "NDREvent",
     "Shipment",
     "ShipmentAction",

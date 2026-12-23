@@ -93,6 +93,7 @@ class Shipment(TimestampMixin, Base):
 
     brand: Mapped[BrandConfiguration] = relationship(back_populates="shipments")
     ndr_events: Mapped[list[NDREvent]] = relationship(back_populates="shipment")
+    conversations: Mapped[list[Conversation]] = relationship(back_populates="shipment")
     actions: Mapped[list[ShipmentAction]] = relationship(back_populates="shipment")
     timeline_entries: Mapped[list[ShipmentTimeline]] = relationship(back_populates="shipment")
 
@@ -221,3 +222,141 @@ def _prevent_timeline_update(_mapper: Any, _connection: Any, _target: Any) -> No
 @event.listens_for(ShipmentTimeline, "before_delete")
 def _prevent_timeline_delete(_mapper: Any, _connection: Any, _target: Any) -> None:
     raise ValueError("shipment_timeline is append-only; DELETE is prohibited.")
+
+
+CONVERSATION_STATES = (
+    "initiated",
+    "awaiting_customer",
+    "intent_identified",
+    "awaiting_details",
+    "awaiting_confirmation",
+    "action_pending",
+    "resolved",
+    "closed",
+    "human_takeover",
+    "opted_out",
+)
+
+
+class Conversation(TimestampMixin, Base):
+    """Customer NDR resolution conversation with explicit persisted state machine."""
+
+    __tablename__ = "conversations"
+    __table_args__ = (
+        CheckConstraint(
+            "state IN ('initiated','awaiting_customer','intent_identified','awaiting_details',"
+            "'awaiting_confirmation','action_pending','resolved','closed','human_takeover','opted_out')",
+            name="ck_conversations_state",
+        ),
+        Index("ix_conversations_state_updated", "state", "updated_at"),
+        Index("ix_conversations_shipment_id", "shipment_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid_str)
+    external_ref: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True)
+    shipment_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("shipments.id"), nullable=False
+    )
+    ndr_event_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("ndr_events.id"), nullable=True
+    )
+    channel: Mapped[str] = mapped_column(String(32), nullable=False, default="EVAL")
+    detected_language: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    state: Mapped[str] = mapped_column(String(32), nullable=False, default="initiated")
+    pending_action_type: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    pending_action_payload: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    resolution_outcome: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    last_intent: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    last_confidence: Mapped[float | None] = mapped_column(nullable=True)
+    reminder_count: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0)
+    started_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now
+    )
+    first_outbound_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    shipment: Mapped[Shipment] = relationship(back_populates="conversations")
+    messages: Mapped[list[Message]] = relationship(
+        back_populates="conversation", order_by="Message.seq_no"
+    )
+    ai_usage_logs: Mapped[list[AIUsageLog]] = relationship(back_populates="conversation")
+
+
+class Message(Base):
+    """Ordered turn log within a conversation (stores redacted prompt text separately)."""
+
+    __tablename__ = "messages"
+    __table_args__ = (
+        UniqueConstraint("conversation_id", "seq_no", name="ux_messages_conv_seq"),
+        Index("ix_messages_conv_created", "conversation_id", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid_str)
+    conversation_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("conversations.id"), nullable=False
+    )
+    direction: Mapped[str] = mapped_column(String(16), nullable=False)  # INBOUND | OUTBOUND | SYSTEM
+    sender_type: Mapped[str] = mapped_column(
+        String(16), nullable=False
+    )  # CUSTOMER | AGENT | HUMAN_OPS | SYSTEM
+    seq_no: Mapped[int] = mapped_column(Integer, nullable=False)
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    redacted_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    detected_intent: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    detected_language: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    confidence: Mapped[float | None] = mapped_column(nullable=True)
+    model_name: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    prompt_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    completion_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now
+    )
+
+    conversation: Mapped[Conversation] = relationship(back_populates="messages")
+
+
+class CustomerOptOut(Base):
+    """Global opt-out suppression table keyed by salted SHA-256 phone hash."""
+
+    __tablename__ = "customer_opt_outs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid_str)
+    phone_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    source_conversation_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("conversations.id"), nullable=True
+    )
+    trigger_phrase: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    tms_synced: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    opted_out_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now
+    )
+
+
+class AIUsageLog(Base):
+    """Honest AI request, token usage, and optional cost log (no PII, no invented values)."""
+
+    __tablename__ = "ai_usage_logs"
+    __table_args__ = (
+        Index("ix_ai_usage_logs_conv_created", "conversation_id", "created_at"),
+        Index("ix_ai_usage_logs_model_created", "model_name", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid_str)
+    conversation_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("conversations.id"), nullable=False
+    )
+    model_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    request_count: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    prompt_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    completion_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    total_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    estimated_cost_inr: Mapped[float | None] = mapped_column(nullable=True)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="ok")  # ok|error|fallback
+    error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now
+    )
+
+    conversation: Mapped[Conversation] = relationship(back_populates="ai_usage_logs")

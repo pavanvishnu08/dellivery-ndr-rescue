@@ -32,6 +32,10 @@ class Settings(BaseSettings):
     # External secrets (backend-only, never logged or returned to frontend)
     gemini_api_key: SecretStr | None = None
     gemini_model: str = "gemini-2.5-flash"
+    ai_confidence_threshold: float = Field(default=0.55, ge=0.0, le=1.0)
+    # Optional explicit pricing in INR per 1M tokens (leave None if unconfigured; never invent)
+    gemini_input_cost_per_1m_inr: float | None = Field(default=None, ge=0.0)
+    gemini_output_cost_per_1m_inr: float | None = Field(default=None, ge=0.0)
 
     tms_base_url: str = "https://d2fx6o52qv8n2b.cloudfront.net"
     tms_api_key: SecretStr | None = None
