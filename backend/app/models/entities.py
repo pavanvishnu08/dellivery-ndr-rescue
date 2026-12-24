@@ -182,9 +182,11 @@ class ShipmentTimeline(Base):
     shipment_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("shipments.id"), nullable=False
     )
+    awb: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     actor_type: Mapped[str] = mapped_column(
         String(16), nullable=False
-    )  # SYSTEM | TMS | WEBHOOK | HUMAN_OPS | RULE_ENGINE
+    )  # SYSTEM | TMS | WEBHOOK | HUMAN_OPS | RULE_ENGINE | CUSTOMER | AI_AGENT
+    source: Mapped[str | None] = mapped_column(String(32), nullable=True)
     event_type: Mapped[str] = mapped_column(String(64), nullable=False)
     dedupe_key: Mapped[str | None] = mapped_column(String(128), unique=True, nullable=True)
     summary: Mapped[str] = mapped_column(String(512), nullable=False)
@@ -268,6 +270,7 @@ class Conversation(TimestampMixin, Base):
     resolution_outcome: Mapped[str | None] = mapped_column(String(32), nullable=True)
     last_intent: Mapped[str | None] = mapped_column(String(64), nullable=True)
     last_confidence: Mapped[float | None] = mapped_column(nullable=True)
+    human_takeover_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     reminder_count: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0)
     started_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utc_now
@@ -360,3 +363,61 @@ class AIUsageLog(Base):
     )
 
     conversation: Mapped[Conversation] = relationship(back_populates="ai_usage_logs")
+
+
+class HumanTakeover(Base):
+    """Audit-trailed human takeover records pausing AI and reminders."""
+
+    __tablename__ = "human_takeovers"
+    __table_args__ = (
+        CheckConstraint("status IN ('active', 'released')", name="ck_human_takeovers_status"),
+        Index("ix_human_takeovers_conv_status", "conversation_id", "status"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid_str)
+    conversation_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("conversations.id"), nullable=False
+    )
+    assigned_operator: Mapped[str] = mapped_column(String(128), nullable=False)
+    reason: Mapped[str] = mapped_column(String(128), nullable=False)
+    previous_state: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="active")
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    taken_over_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now
+    )
+    released_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    released_by: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    release_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class Reminder(Base):
+    """Durable DB-backed single reminder queue (physically capped at 1 per conversation)."""
+
+    __tablename__ = "reminders"
+    __table_args__ = (
+        CheckConstraint("reminder_no = 1", name="ck_reminders_max_one"),
+        CheckConstraint(
+            "status IN ('scheduled','sent','cancelled_replied','cancelled_optout',"
+            "'cancelled_takeover','cancelled_resolved','cancelled_ineligible')",
+            name="ck_reminders_status",
+        ),
+        UniqueConstraint("conversation_id", "reminder_no", name="ux_reminders_conv_no"),
+        Index("ix_reminders_status_scheduled", "status", "scheduled_for"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid_str)
+    shipment_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("shipments.id"), nullable=False
+    )
+    conversation_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("conversations.id"), nullable=False
+    )
+    reminder_no: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=1)
+    scheduled_for: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="scheduled")
+    message_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now
+    )

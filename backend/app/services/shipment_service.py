@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.integrations.tms_client import DelliveryTMSClient
 from app.models.entities import BrandConfiguration, Shipment, ShipmentTimeline
 from app.schemas.tms import TMSShipment
+from app.services.pii_utils import redact_payload
 
 
 def normalize_brand_code(display_name: str) -> str:
@@ -40,6 +41,8 @@ def append_timeline_once(
     event_type: str,
     summary: str,
     dedupe_key: str,
+    awb: str | None = None,
+    source: str | None = None,
     event_metadata: dict[str, object] | None = None,
     occurred_at: datetime | None = None,
 ) -> bool:
@@ -49,13 +52,27 @@ def append_timeline_once(
     ).scalar_one_or_none()
     if existing is not None:
         return False
+
+    resolved_awb = awb
+    if resolved_awb is None:
+        resolved_awb = db.execute(
+            select(Shipment.awb).where(Shipment.id == shipment_id)
+        ).scalar_one_or_none()
+
+    safe_meta = redact_payload(event_metadata or {})
+    resolved_source = source
+    if resolved_source is None and isinstance(safe_meta, dict) and safe_meta.get("source"):
+        resolved_source = str(safe_meta["source"])[:32]
+
     entry = ShipmentTimeline(
         shipment_id=shipment_id,
+        awb=resolved_awb,
         actor_type=actor_type,
+        source=resolved_source,
         event_type=event_type,
         dedupe_key=dedupe_key,
         summary=summary[:512],
-        event_metadata=event_metadata or {},
+        event_metadata=safe_meta,
         occurred_at=occurred_at or datetime.now(timezone.utc),
     )
     db.add(entry)

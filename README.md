@@ -2,8 +2,8 @@
 
 AI-powered Non-Delivery Report (NDR) resolution system foundation — built with a modular monolith architecture (FastAPI + PostgreSQL/SQLAlchemy + Gemini + React/Vite/TypeScript/Tailwind CSS).
 
-> **Status: Day 3 AI Conversation Agent Complete.**  
-> Gemini-backed structured intent extractor (`google-genai`), multilingual guardrails (English, Hinglish, Hindi, Tamil), explicit persisted 10-state conversation machine, PII redaction, honest AI usage/cost tracking, 300-conversation evaluation harness, and Day 3 Alembic migration (`0002_day3_conversation_agent`) are implemented and tested alongside Day 1–2 TMS integration. Dashboard UI work is paused for review. See [ARCHITECTURE.md](ARCHITECTURE.md) and [eval/README.md](eval/README.md).
+> **Status: Day 4 Write-Back, Timeline & Safety Complete.**  
+> Dedicated `ActionOrchestrator` validates every confirmed customer decision, checks pincode serviceability (`GET /v1/pincodes/{pincode}`), enforces idempotency & unknown-outcome reconciliation, keeps an append-only PII-free `shipment_timeline`, runs durable DB-backed single reminders, enforces permanent `STOP` opt-out (with TMS sync), and pauses AI/reminders during human takeover (`0003_day4_safety_tables`). See [ARCHITECTURE.md](ARCHITECTURE.md) and [docs/tms_integration_plan.md](docs/tms_integration_plan.md).
 
 ---
 
@@ -17,13 +17,13 @@ dellivery-ndr-rescue/
       main.py               # FastAPI entrypoint, CORS, exception handlers, middleware
       core/                 # Settings, structured JSON logging, PII masking, errors
       api/                  # HTTP routers (GET /health, POST /api/webhooks/tms)
-      models/               # SQLAlchemy ORM models (brand, shipment, ndr, actions, timeline, webhooks, conversations, messages, opt-outs, ai_usage_logs)
+      models/               # SQLAlchemy ORM models (brand, shipment, ndr, actions, timeline, webhooks, conversations, messages, opt-outs, ai_usage_logs, human_takeovers, reminders)
       schemas/              # Pydantic DTOs (tms.py, conversation.py)
-      services/             # ndr_service, shipment_service, pincode_service, tms_action_service, conversation_service, pii_utils
+      services/             # ndr_service, shipment_service, pincode_service, tms_action_service, action_orchestrator, timeline_service, takeover_service, reminder_service, conversation_service, pii_utils
       integrations/         # DelliveryTMSClient, rate limiter (<=30/min), typed TMS errors
       agents/               # gemini_agent, state_machine, guardrails, redactor, prompts, templates, cost_tracker
       database/             # SQLAlchemy engine, session factory, DB ping
-    alembic/                # Alembic migrations (0001_day2_tms_integration.py, 0002_day3_conversation_agent.py)
+    alembic/                # Alembic migrations (0001_day2_tms_integration, 0002_day3_conversation_agent, 0003_day4_safety_tables)
   docs/
     discovery.md            # Two-page pilot discovery document
     data_analysis.md        # Exact stats from 2,000 NDR events & 300 conversations

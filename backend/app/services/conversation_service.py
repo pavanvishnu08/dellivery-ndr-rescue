@@ -48,6 +48,7 @@ from app.schemas.conversation import (
     SupportedLanguage,
 )
 from app.services.pincode_service import PincodeService
+from app.services.reminder_service import ReminderService
 from app.services.shipment_service import append_timeline_once
 from app.services.tms_action_service import IST, validate_reattempt_date
 
@@ -137,11 +138,12 @@ class ConversationService:
             self._db,
             shipment_id=shipment.id,
             actor_type="SYSTEM",
-            event_type="CUSTOMER_OPT_OUT",
+            event_type="CUSTOMER_OPTED_OUT",
             dedupe_key=f"opt_out:{conversation.id}",
             summary="Customer opted out from further messaging.",
-            event_metadata={"conversation_id": conversation.id},
+            event_metadata={"conversation_id": conversation.id, "source": "conversation_service"},
         )
+        ReminderService(self._db).cancel_for_conversation(conversation.id, "cancelled_optout")
 
     def _append_message(
         self,
@@ -251,10 +253,10 @@ class ConversationService:
             self._db,
             shipment_id=shipment.id,
             actor_type="SYSTEM",
-            event_type="CONVERSATION_STARTED",
+            event_type="CUSTOMER_CONTACTED",
             dedupe_key=f"conv_started:{conv.id}",
-            summary=f"NDR conversation started for {reason}.",
-            event_metadata={"conversation_id": conv.id, "channel": channel, "reason_code": reason},
+            summary=f"Customer contacted for NDR ({reason}).",
+            event_metadata={"conversation_id": conv.id, "channel": channel, "reason_code": reason, "source": "conversation_service"},
         )
         self._db.commit()
         return ConversationTurnOutput(
@@ -456,7 +458,7 @@ class ConversationService:
                 suppressed=True,
             )
 
-        if conv.state in ("human_takeover", "resolved", "closed"):
+        if conv.human_takeover_active or conv.state in ("human_takeover", "resolved", "closed"):
             return ConversationTurnOutput(
                 conversation_id=conv.id,
                 state=conv.state,  # type: ignore[arg-type]
@@ -465,6 +467,9 @@ class ConversationService:
                 resolution_outcome=conv.resolution_outcome,
                 suppressed=True,
             )
+
+        # Cancel any scheduled non-reply reminder now that the customer responded
+        ReminderService(self._db).cancel_for_conversation(conv.id, "cancelled_replied")
 
         # Redact PII before storing prompt text or calling Gemini
         redacted_text = redact_for_llm(
