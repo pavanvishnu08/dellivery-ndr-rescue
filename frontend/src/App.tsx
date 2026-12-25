@@ -1,14 +1,48 @@
-import React from "react";
+import React, { useState } from "react";
 import { useHealthCheck } from "./hooks/useHealthCheck";
 import { AppShell } from "./layouts/AppShell";
-import { DashboardPage } from "./pages/DashboardPage";
+import { AnalyticsPage } from "./pages/AnalyticsPage";
+import { ConversationsPage } from "./pages/ConversationsPage";
+import { OverviewPage } from "./pages/OverviewPage";
+import { ShipmentDetailPage } from "./pages/ShipmentDetailPage";
+import { ShipmentsPage } from "./pages/ShipmentsPage";
+import type { ConsoleRoute } from "./types/ops";
+
+const ROUTE_TITLES: Record<ConsoleRoute, string> = {
+  overview: "Operations Overview",
+  shipments: "NDR Shipments",
+  conversations: "Conversation Workspace",
+  analytics: "Metrics & Definitions",
+};
 
 export const App: React.FC = () => {
   const health = useHealthCheck();
+  const [route, setRoute] = useState<ConsoleRoute>("overview");
+  const [selectedAwb, setSelectedAwb] = useState<string | null>(null);
+
+  const handleSelectRoute = (next: ConsoleRoute) => {
+    setSelectedAwb(null);
+    setRoute(next);
+  };
 
   return (
-    <AppShell health={health}>
-      <DashboardPage health={health} />
+    <AppShell
+      title={selectedAwb ? `Shipment ${selectedAwb}` : ROUTE_TITLES[route]}
+      activeRoute={route}
+      onSelectRoute={handleSelectRoute}
+      health={health}
+    >
+      {selectedAwb ? (
+        <ShipmentDetailPage awb={selectedAwb} onBack={() => setSelectedAwb(null)} />
+      ) : route === "overview" ? (
+        <OverviewPage onNavigate={handleSelectRoute} />
+      ) : route === "shipments" ? (
+        <ShipmentsPage onSelectAwb={(awb) => setSelectedAwb(awb)} />
+      ) : route === "conversations" ? (
+        <ConversationsPage />
+      ) : (
+        <AnalyticsPage />
+      )}
     </AppShell>
   );
 };

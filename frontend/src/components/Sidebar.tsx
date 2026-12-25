@@ -1,45 +1,49 @@
 import React from "react";
 import {
-  Activity,
+  BarChart3,
   LayoutDashboard,
   MessageSquareText,
   PackageSearch,
-  ShieldCheck,
   X,
 } from "lucide-react";
+import type { ConsoleRoute } from "../types/ops";
 
 interface NavItem {
-  id: string;
+  id: ConsoleRoute;
   label: string;
   icon: React.ComponentType<{ className?: string }>;
-  active?: boolean;
-  planned?: boolean;
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { id: "overview", label: "Overview", icon: LayoutDashboard, active: true },
-  { id: "ndr-queue", label: "NDR Queue", icon: PackageSearch, planned: true },
-  { id: "conversations", label: "Conversations", icon: MessageSquareText, planned: true },
-  { id: "audit-log", label: "Audit Timeline", icon: Activity, planned: true },
-  { id: "opt-outs", label: "Compliance & Opt-Outs", icon: ShieldCheck, planned: true },
+  { id: "overview", label: "Overview", icon: LayoutDashboard },
+  { id: "shipments", label: "NDR Shipments", icon: PackageSearch },
+  { id: "conversations", label: "Conversations", icon: MessageSquareText },
+  { id: "analytics", label: "Metrics & Definitions", icon: BarChart3 },
 ];
 
 interface SidebarProps {
+  activeRoute: ConsoleRoute;
+  onSelectRoute: (route: ConsoleRoute) => void;
   mobileOpen: boolean;
   onCloseMobile: () => void;
 }
 
-export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) => {
+export const Sidebar: React.FC<SidebarProps> = ({
+  activeRoute,
+  onSelectRoute,
+  mobileOpen,
+  onCloseMobile,
+}) => {
   const navContent = (
-    <div className="flex h-full flex-col bg-white border-r border-slate-200">
+    <div className="flex h-full flex-col border-r border-slate-200 bg-white">
       <div className="flex h-14 items-center justify-between border-b border-slate-200 px-5">
         <div className="flex items-center gap-2.5">
-          <div className="flex h-7 w-7 items-center justify-center rounded bg-brand-600 text-xs font-semibold text-white tracking-tight">
+          <div className="flex h-7 w-7 items-center justify-center rounded bg-brand-600 text-xs font-semibold tracking-tight text-white">
             DN
           </div>
           <div className="leading-tight">
             <p className="text-sm font-semibold text-navy-900">Dellivery</p>
-            <p className="text-[11px] font-medium text-slate-500 uppercase tracking-wider">
+            <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
               NDR Rescue
             </p>
           </div>
@@ -56,55 +60,43 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
 
       <nav className="flex-1 space-y-1 px-3 py-4" aria-label="Primary navigation">
         <p className="px-2 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-          Operations
+          Operations Console
         </p>
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
-          if (item.active) {
-            return (
-              <div
-                key={item.id}
-                aria-current="page"
-                className="flex items-center justify-between rounded border border-brand-100 bg-brand-50 px-2.5 py-2 text-sm font-medium text-brand-700"
-              >
-                <span className="flex items-center gap-2.5">
-                  <Icon className="h-4 w-4 text-brand-600" />
-                  {item.label}
-                </span>
-              </div>
-            );
-          }
-
+          const isActive = activeRoute === item.id;
           return (
-            <div
+            <button
               key={item.id}
-              className="flex items-center justify-between rounded px-2.5 py-2 text-sm text-slate-500"
-              title="Planned for upcoming milestone"
+              type="button"
+              onClick={() => {
+                onSelectRoute(item.id);
+                onCloseMobile();
+              }}
+              aria-current={isActive ? "page" : undefined}
+              className={`flex w-full items-center gap-2.5 rounded px-2.5 py-2 text-left text-sm transition-colors ${
+                isActive
+                  ? "border border-brand-100 bg-brand-50 font-medium text-brand-700"
+                  : "border border-transparent text-slate-600 hover:bg-slate-50 hover:text-navy-900"
+              }`}
             >
-              <span className="flex items-center gap-2.5">
-                <Icon className="h-4 w-4 text-slate-400" />
-                {item.label}
-              </span>
-              {item.planned && (
-                <span className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-slate-400">
-                  Day 2+
-                </span>
-              )}
-            </div>
+              <Icon className={`h-4 w-4 ${isActive ? "text-brand-600" : "text-slate-400"}`} />
+              {item.label}
+            </button>
           );
         })}
       </nav>
 
       <div className="border-t border-slate-200 px-5 py-3.5 text-xs text-slate-500">
-        <p className="font-medium text-navy-800">Pilot Foundation</p>
-        <p className="mt-0.5 text-slate-400">v0.1.0 &middot; No TMS writes active</p>
+        <p className="font-medium text-navy-800">Operations Console</p>
+        <p className="mt-0.5 text-slate-400">v0.5.0 &middot; Live DB-backed metrics</p>
       </div>
     </div>
   );
 
   return (
     <>
-      <aside className="hidden w-60 shrink-0 lg:block">{navContent}</aside>
+      <aside className="hidden w-56 shrink-0 lg:block">{navContent}</aside>
 
       {mobileOpen && (
         <div className="fixed inset-0 z-40 flex lg:hidden">
@@ -113,7 +105,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
             onClick={onCloseMobile}
             aria-hidden="true"
           />
-          <aside className="relative z-50 w-64 max-w-[80vw]">{navContent}</aside>
+          <aside className="relative z-50 w-60 max-w-[80vw]">{navContent}</aside>
         </div>
       )}
     </>

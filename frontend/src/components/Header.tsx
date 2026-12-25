@@ -4,11 +4,12 @@ import { StatusBadge } from "./StatusBadge";
 import type { HealthCheckState } from "../types/health";
 
 interface HeaderProps {
+  title: string;
   onOpenMobileMenu: () => void;
   health: HealthCheckState & { refresh: () => void };
 }
 
-export const Header: React.FC<HeaderProps> = ({ onOpenMobileMenu, health }) => {
+export const Header: React.FC<HeaderProps> = ({ title, onOpenMobileMenu, health }) => {
   let badgeLabel = "Checking API";
   let badgeTone: "success" | "warning" | "error" | "neutral" = "neutral";
 
@@ -16,9 +17,12 @@ export const Header: React.FC<HeaderProps> = ({ onOpenMobileMenu, health }) => {
     if (health.error) {
       badgeLabel = "API Unreachable";
       badgeTone = "error";
-    } else if (health.data?.status === "ok") {
-      badgeLabel = "API Online";
+    } else if (health.data?.database === "connected") {
+      badgeLabel = "API + DB Online";
       badgeTone = "success";
+    } else if (health.data?.status === "ok") {
+      badgeLabel = "API Online (No DB)";
+      badgeTone = "warning";
     } else {
       badgeLabel = "API Degraded";
       badgeTone = "warning";
@@ -36,11 +40,7 @@ export const Header: React.FC<HeaderProps> = ({ onOpenMobileMenu, health }) => {
         >
           <Menu className="h-4 w-4" />
         </button>
-        <div>
-          <h1 className="text-sm font-semibold text-navy-900 sm:text-base">
-            Operations Overview
-          </h1>
-        </div>
+        <h1 className="text-sm font-semibold text-navy-900 sm:text-base">{title}</h1>
       </div>
 
       <div className="flex items-center gap-2.5">

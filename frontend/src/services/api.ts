@@ -25,7 +25,43 @@ export async function apiGet<T>(path: string, signal?: AbortSignal): Promise<T> 
   });
 
   if (!response.ok) {
-    throw new ApiError(`Request failed with status ${response.status}`, response.status);
+    let msg = `Request failed with status ${response.status}`;
+    try {
+      const errBody = (await response.json()) as { message?: string };
+      if (errBody.message) {
+        msg = errBody.message;
+      }
+    } catch {
+      // ignore non-JSON errors
+    }
+    throw new ApiError(msg, response.status);
+  }
+
+  return (await response.json()) as T;
+}
+
+export async function apiPost<T>(path: string, body: unknown): Promise<T> {
+  const url = `${API_BASE_URL}${path.startsWith("/") ? path : `/${path}`}`;
+  const response = await fetch(url, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(body),
+  });
+
+  if (!response.ok) {
+    let msg = `Request failed with status ${response.status}`;
+    try {
+      const errBody = (await response.json()) as { message?: string };
+      if (errBody.message) {
+        msg = errBody.message;
+      }
+    } catch {
+      // ignore non-JSON errors
+    }
+    throw new ApiError(msg, response.status);
   }
 
   return (await response.json()) as T;

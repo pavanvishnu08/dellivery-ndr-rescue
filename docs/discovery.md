@@ -101,3 +101,12 @@ Approximately **18% of Cash-on-Delivery (COD) shipments** fail on their first de
 | **Cost exceeding ₹10 / rescued shipment** | Medium | Medium | Lightweight Gemini model selection, deterministic fast-paths (`STOP`, templates), per-shipment token tracking. |
 | **30.65% missing `preferred_language`** | High | Low | Infer initial language from city/script, dynamically switch on customer's first reply. |
 | **Synthetic data vs production drift** | High | Medium | Validate live pincodes via TMS API; separate Day 1 synthetic insights from live pilot KPIs. |
+
+---
+
+## Completed Day 1–5 Workflows
+
+- **Ingestion & TMS Integration (Day 2):** Paginated `GET /v1/ndr` polling (50/page), rate limiter (<=30 req/min), retries with `Retry-After`/jitter, idempotent writes, webhook receiver (`POST /api/webhooks/tms`).
+- **AI Conversation Agent (Day 3):** PII-redacted Gemini structured extraction across English/Hinglish/Hindi/Tamil, explicit 10-state machine, safety fast-paths (`STOP`, abuse, prompt injection, no-promise), mandatory read-back confirmation, 300-conversation eval harness ([eval/results.md](../eval/results.md)).
+- **Write-Back, Timeline & Safety (Day 4):** `ActionOrchestrator` validating dates (IST, no Sunday), pincode serviceability, confirmation, opt-out, takeover; append-only PII-free `shipment_timeline`; durable single reminder; unknown-outcome reconciliation.
+- **Operations Console (Day 5):** React/Vite/TS/Tailwind console connected to `/api/ops/*` with live Overview, filterable/paginated NDR Shipments, AWB Detail view, WhatsApp-style Conversation Workspace (with human takeover/resume & operator messaging), and explicit Metric Definitions separating scheduled reattempts from verified deliveries.

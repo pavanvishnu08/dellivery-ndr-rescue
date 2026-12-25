@@ -2,8 +2,8 @@
 
 AI-powered Non-Delivery Report (NDR) resolution system foundation — built with a modular monolith architecture (FastAPI + PostgreSQL/SQLAlchemy + Gemini + React/Vite/TypeScript/Tailwind CSS).
 
-> **Status: Day 4 Write-Back, Timeline & Safety Complete.**  
-> Dedicated `ActionOrchestrator` validates every confirmed customer decision, checks pincode serviceability (`GET /v1/pincodes/{pincode}`), enforces idempotency & unknown-outcome reconciliation, keeps an append-only PII-free `shipment_timeline`, runs durable DB-backed single reminders, enforces permanent `STOP` opt-out (with TMS sync), and pauses AI/reminders during human takeover (`0003_day4_safety_tables`). See [ARCHITECTURE.md](ARCHITECTURE.md) and [docs/tms_integration_plan.md](docs/tms_integration_plan.md).
+> **Status: Day 5 Operations Console & Evaluation Complete.**  
+> Live DB-backed Operations Console (`Overview`, `NDR Shipments` with filters/search/sort/pagination, `Shipment Detail` with 4 tabs, WhatsApp-style `Conversations` workspace with human takeover & operator reply, and explicit `Metrics & Definitions`), `/api/ops/*` backend APIs, opt-in `backend/scripts/seed_demo.py`, and 300-conversation evaluation report ([eval/results.md](eval/results.md)). Deployment is paused pending your review.
 
 ---
 

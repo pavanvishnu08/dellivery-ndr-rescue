@@ -70,7 +70,7 @@ flowchart TB
 
 | Module | Directory | Responsibility | Prohibited |
 |---|---|---|---|
-| **API Layer** | `backend/app/api/` | HTTP routing (`GET /health`, `POST /api/webhooks/tms`), request/response validation via Pydantic, status codes, CORS. | Direct SQL, raw Gemini calls, TMS HTTP calls. |
+| **API Layer** | `backend/app/api/` | HTTP routing (`GET /health`, `POST /api/webhooks/tms`, `/api/ops/*` overview/shipments/detail/takeover/resume/messages/reconcile/retry), request/response validation via Pydantic, status codes, CORS. | Direct SQL, raw Gemini calls, TMS HTTP calls. |
 | **Core** | `backend/app/core/` | Environment settings, structured logging, PII masking filter, custom exceptions, security helpers. | Domain workflow rules. |
 | **Schemas** | `backend/app/schemas/` | Pydantic DTOs for API inputs/outputs, observed TMS contracts (`tms.py`), and internal action contracts. | Persistence logic. |
 | **Business Logic** | `backend/app/services/` | Day 2 TMS services (`ndr_service.py`, `shipment_service.py`, `pincode_service.py`, `tms_action_service.py`, `pii_utils.py`), Day 3 `conversation_service.py`, and Day 4 `action_orchestrator.py`, `timeline_service.py`, `takeover_service.py`, `reminder_service.py`. | Unvalidated execution of raw LLM output. |
