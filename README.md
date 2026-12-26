@@ -1,5 +1,4 @@
 # Dellivery NDR Rescue
-
 AI-powered Non-Delivery Report (NDR) resolution system foundation — built with a modular monolith architecture (FastAPI + PostgreSQL/SQLAlchemy + Gemini + React/Vite/TypeScript/Tailwind CSS).
 
 > **Status: Day 5 Operations Console & Evaluation Complete.**  
