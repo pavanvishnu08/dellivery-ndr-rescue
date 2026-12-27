@@ -34,7 +34,7 @@ services:
       - key: GEMINI_API_KEY
         sync: false
       - key: GEMINI_MODEL
-        value: gemini-2.5-flash
+        value: gemini-3.5-flash-lite
       - key: TMS_BASE_URL
         value: https://d2fx6o52qv8n2b.cloudfront.net
       - key: TMS_API_KEY

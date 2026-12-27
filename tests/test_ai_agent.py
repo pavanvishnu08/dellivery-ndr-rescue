@@ -524,3 +524,44 @@ async def test_any_language_support_script_detection_and_reply_suggestion(tmp_pa
     assert "discount" not in (r_fr.reply_text or "").lower()
     assert "guaranteed" not in (r_fr.reply_text or "").lower()
 
+
+@pytest.mark.asyncio
+async def test_gemini_error_logging_redacts_api_key(caplog: pytest.LogCaptureFixture) -> None:
+    import logging
+
+    secret = "SYNTHETIC_SECRET_KEY_123456"
+
+    class FakeHttpErr(RuntimeError):
+        code = 404
+
+    class BoomModels:
+        async def generate_content(self, **_kwargs: Any) -> Any:
+            raise FakeHttpErr(f"404 NOT_FOUND for key {secret} on model gemini-2.5-flash")
+
+    class BoomAio:
+        models = BoomModels()
+
+    class BoomClient:
+        aio = BoomAio()
+
+    ctx = AgentTurnContext(
+        conversation_id="conv-redact",
+        ndr_reason_code="CUSTOMER_NOT_REACHABLE",
+        state="awaiting_customer",
+        customer_message_redacted="kal bhej do",
+        today_ist="2026-12-27",
+    )
+    agent = GeminiNDRAgent(api_key=secret, model_name="gemini-2.5-flash", client=BoomClient())
+    with caplog.at_level(logging.WARNING):
+        res = await agent.extract_turn(ctx)
+
+    assert res.status == "error"
+    assert res.error_code == "FakeHttpErr"
+    assert len(caplog.records) == 1
+    rec = caplog.records[0]
+    assert getattr(rec, "http_status", None) == 404
+    summary = getattr(rec, "error_summary", "")
+    assert "404 NOT_FOUND" in summary
+    assert secret not in summary
+    assert "[REDACTED]" in summary
+

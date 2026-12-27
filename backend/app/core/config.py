@@ -31,7 +31,7 @@ class Settings(BaseSettings):
 
     # External secrets (backend-only, never logged or returned to frontend)
     gemini_api_key: SecretStr | None = None
-    gemini_model: str = "gemini-2.5-flash"
+    gemini_model: str = "gemini-3.5-flash-lite"
     ai_confidence_threshold: float = Field(default=0.55, ge=0.0, le=1.0)
     # Optional explicit pricing in INR per 1M tokens (leave None if unconfigured; never invent)
     gemini_input_cost_per_1m_inr: float | None = Field(default=None, ge=0.0)

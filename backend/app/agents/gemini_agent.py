@@ -9,6 +9,7 @@ from pydantic import ValidationError
 
 from app.agents.prompts import SYSTEM_INSTRUCTION, build_turn_prompt
 from app.core.config import Settings
+from app.core.logging import mask_pii_text
 from app.schemas.conversation import AgentTurnContext, AgentTurnResult, StructuredExtraction
 
 logger = logging.getLogger(__name__)
@@ -29,7 +30,7 @@ class GeminiNDRAgent:
         self,
         *,
         api_key: str,
-        model_name: str = "gemini-2.5-flash",
+        model_name: str = "gemini-3.5-flash-lite",
         client: Any | None = None,
     ) -> None:
         self.model_name = model_name
@@ -106,12 +107,19 @@ class GeminiNDRAgent:
                 error_code="INVALID_STRUCTURED_OUTPUT",
             )
         except Exception as exc:
+            http_status = getattr(exc, "code", None) or getattr(exc, "status_code", None)
+            raw_msg = str(exc)
+            if self._api_key:
+                raw_msg = raw_msg.replace(self._api_key, "[REDACTED]")
+            safe_summary = mask_pii_text(raw_msg)[:240]
             logger.warning(
-                "Gemini call failed",
+                "Gemini call failed; caller may fall back to clarification/deterministic handling",
                 extra={
                     "conversation_id": context.conversation_id,
                     "model_name": self.model_name,
                     "error_type": type(exc).__name__,
+                    "http_status": http_status if isinstance(http_status, int) else None,
+                    "error_summary": safe_summary,
                 },
             )
             return AgentTurnResult(

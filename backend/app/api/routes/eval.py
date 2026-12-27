@@ -272,6 +272,38 @@ def _require_eval_db() -> Generator[Session, None, None]:
     yield from get_db()
 
 
+def describe_ai_provider(settings: Settings) -> dict[str, Any]:
+    """Return honest active AI provider metadata shared by /api/eval/* and /api/chat/*."""
+    has_gemini = settings.gemini_api_key is not None and bool(
+        settings.gemini_api_key.get_secret_value().strip()
+    )
+    mode = settings.eval_agent_mode
+    if mode == "gemini":
+        return {
+            "ai_mode": "gemini" if has_gemini else "gemini_misconfigured",
+            "ai_provider": "gemini",
+            "ai_model": settings.gemini_model,
+            "gemini_configured": has_gemini,
+            "fallback_reason": None if has_gemini else "missing_gemini_api_key",
+        }
+    if mode == "auto" and has_gemini:
+        return {
+            "ai_mode": "gemini",
+            "ai_provider": "gemini",
+            "ai_model": settings.gemini_model,
+            "gemini_configured": True,
+            "fallback_reason": None,
+        }
+    reason = "eval_agent_mode_offline" if mode == "offline-baseline" else "missing_gemini_api_key"
+    return {
+        "ai_mode": "deterministic_fallback",
+        "ai_provider": "local_deterministic",
+        "ai_model": _FallbackRuleAgent.model_name,
+        "gemini_configured": has_gemini,
+        "fallback_reason": reason,
+    }
+
+
 def _resolve_agent(settings: Settings, app_state: Any) -> NDRConversationAgent:
     override = getattr(app_state, "eval_agent_override", None)
     if override is not None:
@@ -283,6 +315,10 @@ def _resolve_agent(settings: Settings, app_state: Any) -> NDRConversationAgent:
     )
     if mode == "gemini":
         if not has_gemini:
+            logger.warning(
+                "Gemini mode requested but GEMINI_API_KEY is missing",
+                extra={"eval_agent_mode": mode, "fallback_reason": "missing_gemini_api_key"},
+            )
             raise AppError(
                 code="GEMINI_NOT_CONFIGURED",
                 message="GEMINI_API_KEY is required when EVAL_AGENT_MODE=gemini.",
@@ -291,6 +327,17 @@ def _resolve_agent(settings: Settings, app_state: Any) -> NDRConversationAgent:
         return GeminiNDRAgent.from_settings(settings)
     if mode == "auto" and has_gemini:
         return GeminiNDRAgent.from_settings(settings)
+
+    reason = "eval_agent_mode_offline" if mode == "offline-baseline" else "missing_gemini_api_key"
+    logger.info(
+        "Using deterministic fallback agent",
+        extra={
+            "eval_agent_mode": mode,
+            "gemini_configured": has_gemini,
+            "fallback_reason": reason,
+            "active_model": _FallbackRuleAgent.model_name,
+        },
+    )
     return _FallbackRuleAgent()
 
 
