@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.auth import require_ops_auth
 from app.core.config import Settings, get_settings
 from app.core.exceptions import AppError
 from app.database.session import get_db, get_engine
@@ -34,7 +35,11 @@ from app.services.ops_service import OpsService, _to_action_item
 from app.services.takeover_service import TakeoverError, TakeoverService
 from app.services.tms_action_service import TMSActionService
 
-router = APIRouter(prefix="/api/ops", tags=["ops"])
+router = APIRouter(
+    prefix="/api/ops",
+    tags=["ops"],
+    dependencies=[Depends(require_ops_auth)],
+)
 
 
 def require_db() -> Generator[Session, None, None]:

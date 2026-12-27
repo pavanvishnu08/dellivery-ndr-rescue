@@ -48,11 +48,32 @@ class Settings(BaseSettings):
 
     pii_hash_salt: SecretStr | None = None
 
+    # Operations console authentication (fail-closed when enabled)
+    ops_auth_enabled: bool = True
+    ops_admin_username: str | None = Field(default=None)
+    ops_admin_password: SecretStr | None = None
+
+    # Evaluator endpoints (locked contract; gated behind environment flag)
+    enable_eval_endpoints: bool = False
+    eval_agent_mode: Literal["auto", "gemini", "offline-baseline"] = "auto"
+    eval_session_secret: SecretStr | None = None
+
     @field_validator("database_url", "tms_webhook_url", mode="before")
     @classmethod
     def _empty_str_to_none(cls, value: object) -> object:
         if isinstance(value, str) and not value.strip():
             return None
+        return value
+
+    @field_validator("database_url", mode="after")
+    @classmethod
+    def _normalize_postgres_driver(cls, value: str | None) -> str | None:
+        if not value:
+            return None
+        if value.startswith("postgres://"):
+            return "postgresql+psycopg://" + value[len("postgres://") :]
+        if value.startswith("postgresql://"):
+            return "postgresql+psycopg://" + value[len("postgresql://") :]
         return value
 
     @field_validator("log_level")

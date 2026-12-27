@@ -182,3 +182,16 @@ sequenceDiagram
 - **Static Site (`frontend`):** Vite production build (`dist/`) served with `VITE_API_BASE_URL` pointing to the FastAPI backend URL.
 - **Background Worker (Day 2+):** Lightweight worker process or scheduled job running NDR polling (50/page, ≤30 req/min) and single-reminder sweeps.
 - **Health Check:** Render readiness/liveness probe targets `GET /health`.
+
+---
+
+## 8. Key Architecture Trade-Offs
+
+| Decision | Benefit | Trade-Off / Mitigation |
+|---|---|---|
+| **Modular monolith** vs microservices | Zero network hops between agent, validator, and DB; fast 5-day iteration. | Single deployable unit; clean package boundaries preserve future extraction seams. |
+| **LLM proposes, Python validates & executes** | Eliminates hallucinated endpoints, unconfirmed writes, Sunday dates, and discount promises. | Slightly more deterministic code; well worth the safety guarantee on courier penalties. |
+| **In-memory `EvalSessionStore`** for supplied evaluator `tms_api_key` | Never persists plaintext third-party API keys in PostgreSQL or logs. | Bound to single backend worker process; swap for encrypted Redis/TTL store for horizontal scaling. |
+| **Polling primary, webhooks supplementary** | Immune to documented dropped TMS webhooks. | Slight ingestion lag (mitigated by 50/page pagination within <=30 req/min budget). |
+| **Templates for critical confirmations & guardrails** | Zero chance of unauthorized discount/refund/delivery-guarantee phrasing across 4 languages. | Less free-form variety on policy turns, higher reliability & compliance. |
+| **Honest `null` metrics when unmeasured** | Never misleads stakeholders with fake delivery rates or premature ₹10 cost claims. | Requires live `GEMINI_API_KEY`, explicit pricing env vars, and TMS delivery callbacks to populate. |

@@ -213,18 +213,64 @@ def _seed_ops_db() -> dict[str, str]:
 
 
 @pytest.mark.asyncio
-async def test_ops_endpoints_return_503_when_db_unconfigured(client: AsyncClient) -> None:
-    r1 = await client.get("/api/ops/overview")
-    r2 = await client.get("/api/ops/shipments")
-    assert r1.status_code == 503
-    assert r2.status_code == 503
-    assert r1.json()["error_code"] == "DATABASE_NOT_CONFIGURED"
+async def test_ops_auth_fail_closed_and_basic_auth(tmp_path: Path) -> None:
+    db_file = tmp_path / "ops_auth.db"
+    # Fail closed when OPS_AUTH_ENABLED=true and credentials unset -> 503
+    unconfigured_settings = Settings(
+        app_env="test",
+        database_url=f"sqlite:///{db_file.as_posix()}",
+        ops_auth_enabled=True,
+        ops_admin_username=None,
+        ops_admin_password=None,
+    )
+    app_unconf = create_app(settings=unconfigured_settings)
+    async with app_unconf.router.lifespan_context(app_unconf):
+        Base.metadata.create_all(get_engine())
+        async with AsyncClient(transport=ASGITransport(app=app_unconf), base_url="http://testserver") as ac:
+            r = await ac.get("/api/ops/overview")
+            assert r.status_code == 503
+            assert r.json()["error_code"] == "OPS_AUTH_NOT_CONFIGURED"
+
+    # Configured auth: missing/wrong -> 401, valid -> 200
+    auth_settings = Settings(
+        app_env="test",
+        database_url=f"sqlite:///{db_file.as_posix()}",
+        ops_auth_enabled=True,
+        ops_admin_username="ops-eval",
+        ops_admin_password="test-strong-password",
+    )
+    app_auth = create_app(settings=auth_settings)
+    async with app_auth.router.lifespan_context(app_auth):
+        async with AsyncClient(transport=ASGITransport(app=app_auth), base_url="http://testserver") as ac:
+            assert (await ac.get("/api/ops/overview")).status_code == 401
+            assert (
+                await ac.get("/api/ops/overview", auth=("ops-eval", "wrong"))
+            ).status_code == 401
+            ok = await ac.get("/api/ops/overview", auth=("ops-eval", "test-strong-password"))
+            assert ok.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_ops_endpoints_return_503_when_db_unconfigured() -> None:
+    settings = Settings(app_env="test", database_url=None, ops_auth_enabled=False)
+    app = create_app(settings=settings)
+    async with app.router.lifespan_context(app):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver") as client:
+            r1 = await client.get("/api/ops/overview")
+            r2 = await client.get("/api/ops/shipments")
+            assert r1.status_code == 503
+            assert r2.status_code == 503
+            assert r1.json()["error_code"] == "DATABASE_NOT_CONFIGURED"
 
 
 @pytest.mark.asyncio
 async def test_ops_overview_shipments_detail_takeover_and_resume(tmp_path: Path) -> None:
     db_file = tmp_path / "ops_api.db"
-    settings = Settings(app_env="test", database_url=f"sqlite:///{db_file.as_posix()}")
+    settings = Settings(
+        app_env="test",
+        database_url=f"sqlite:///{db_file.as_posix()}",
+        ops_auth_enabled=False,
+    )
     app = create_app(settings=settings)
     transport = ASGITransport(app=app)
 

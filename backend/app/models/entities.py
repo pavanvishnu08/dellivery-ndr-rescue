@@ -421,3 +421,23 @@ class Reminder(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utc_now
     )
+
+
+class EvalSessionRecord(Base):
+    """Restart-safe encrypted evaluator session context (zero plaintext keys/PII)."""
+
+    __tablename__ = "eval_sessions"
+
+    conversation_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("conversations.id"), primary_key=True
+    )
+    awb: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    ndr_event_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    tms_api_key_enc: Mapped[str] = mapped_column(Text, nullable=False)
+    known_phone_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
+    known_name_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
+    known_address_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now
+    )
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
