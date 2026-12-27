@@ -125,8 +125,8 @@ export const CustomerChatPage: React.FC = () => {
               Reschedule or fix your delivery
             </h1>
             <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
-              Enter your shipment AWB to view the delivery update and reply in English,
-              Hinglish, Hindi (हिंदी), or Tamil (தமிழ்).
+              Enter your shipment AWB to view the delivery update and reply in any
+              language (English, Hinglish, Hindi, Tamil, Telugu, Kannada, Bengali, and more).
             </p>
             <form onSubmit={handleStartSubmit} className="mt-5 space-y-3">
               <input
@@ -228,7 +228,7 @@ export const CustomerChatPage: React.FC = () => {
                 placeholder={
                   session.opted_out
                     ? "Chat closed (opted out)"
-                    : "Type a message (EN / Hinglish / हिंदी / தமிழ்)…"
+                    : "Type a message in any language…"
                 }
                 className="flex-1 rounded-full border border-slate-300 bg-slate-50 px-4 py-2 text-sm focus:border-brand-600 focus:bg-white focus:outline-none disabled:opacity-60"
               />

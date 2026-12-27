@@ -55,15 +55,15 @@ from app.services.tms_action_service import IST, validate_reattempt_date
 logger = logging.getLogger(__name__)
 
 _SIX_DIGIT_PIN_RE = re.compile(r"^\d{6}$")
-_VALID_LANGS: frozenset[str] = frozenset({"en", "hinglish", "hi", "ta"})
+_LANG_CODE_RE = re.compile(r"^[a-z]{2,12}(?:-[a-z]{2,8})?$")
 
 
 def _normalize_lang_hint(raw: str | None) -> SupportedLanguage | None:
     if not raw:
         return None
     low = raw.strip().lower()
-    if low in _VALID_LANGS:
-        return low  # type: ignore[return-value]
+    if _LANG_CODE_RE.match(low):
+        return low
     return None
 
 
@@ -271,9 +271,7 @@ class ConversationService:
         conv = self._db.execute(
             select(Conversation).where(Conversation.id == conversation_id)
         ).scalar_one()
-        lang: SupportedLanguage = (
-            conv.detected_language if conv.detected_language in _VALID_LANGS else "en"  # type: ignore[assignment]
-        )
+        lang: SupportedLanguage = _normalize_lang_hint(conv.detected_language) or "en"
         if conv.state in TERMINAL_OR_LOCKED_STATES:
             return ConversationTurnOutput(
                 conversation_id=conv.id,
@@ -614,11 +612,24 @@ class ConversationService:
             )
 
         ext = result.extraction
-        # Trust Unicode script detection for native Hindi/Tamil and keep Roman Hinglish sharp
-        lang = inferred_lang if inferred_lang in ("hi", "ta", "hinglish") else ext.language
+        # Prefer detected Unicode script when specific; otherwise accept any ISO language code from Gemini
+        ext_lang = _normalize_lang_hint(ext.language) or "en"
+        lang = inferred_lang if inferred_lang != "en" else ext_lang
         conv.detected_language = lang
         conv.last_intent = ext.intent
         conv.last_confidence = ext.confidence
+
+        def _pick_reply(fallback_text: str) -> str:
+            # For languages outside curated en/hinglish/hi/ta templates, use Gemini's
+            # policy-safe reply_suggestion in the customer's exact language!
+            if (
+                lang not in templates.CURATED_LANGUAGES
+                and ext.reply_suggestion
+                and ext.reply_suggestion.strip()
+                and not contains_forbidden_promise(ext.reply_suggestion)
+            ):
+                return ext.reply_suggestion.strip()
+            return fallback_text
 
         # Honor LLM safety flags too (defense in depth!)
         if ext.opt_out_request or ext.intent == "opt_out":
@@ -670,7 +681,7 @@ class ConversationService:
             return self._safe_finalize_reply(
                 conv,
                 lang=lang,
-                reply_text=templates.no_promise_reply(lang),
+                reply_text=_pick_reply(templates.no_promise_reply(lang)),
                 intent="ask_question",
                 confidence=ext.confidence,
                 model_name=result.model_name,
@@ -683,7 +694,7 @@ class ConversationService:
             return self._safe_finalize_reply(
                 conv,
                 lang=lang,
-                reply_text=templates.redirect_to_delivery(lang),
+                reply_text=_pick_reply(templates.redirect_to_delivery(lang)),
                 intent="ask_question",
                 confidence=ext.confidence,
                 model_name=result.model_name,
@@ -698,7 +709,7 @@ class ConversationService:
             return self._safe_finalize_reply(
                 conv,
                 lang=lang,
-                reply_text=templates.clarify_reply(lang),
+                reply_text=_pick_reply(templates.clarify_reply(lang)),
                 intent=ext.intent,
                 confidence=ext.confidence,
                 model_name=result.model_name,
@@ -745,6 +756,18 @@ class ConversationService:
             prompt_tokens=result.prompt_tokens,
             completion_tokens=result.completion_tokens,
         )
+
+    def _pick_any_lang_reply(
+        self, lang: SupportedLanguage, suggestion: str | None, fallback_text: str
+    ) -> str:
+        if (
+            lang not in templates.CURATED_LANGUAGES
+            and suggestion
+            and suggestion.strip()
+            and not contains_forbidden_promise(suggestion)
+        ):
+            return suggestion.strip()
+        return fallback_text
 
     def _redacted_pending_summary(self, conv: Conversation) -> dict[str, Any]:
         payload = conv.pending_action_payload or {}
@@ -878,7 +901,9 @@ class ConversationService:
             return self._safe_finalize_reply(
                 conv,
                 lang=lang,
-                reply_text=self._build_confirmation_reply("reattempt", payload, lang),
+                reply_text=self._pick_any_lang_reply(
+                    lang, ext.reply_suggestion, self._build_confirmation_reply("reattempt", payload, lang)
+                ),
                 intent=ext.intent,
                 confidence=ext.confidence,
                 model_name=model_name,
@@ -983,7 +1008,9 @@ class ConversationService:
             return self._safe_finalize_reply(
                 conv,
                 lang=lang,
-                reply_text=self._build_confirmation_reply("address", payload, lang),
+                reply_text=self._pick_any_lang_reply(
+                    lang, ext.reply_suggestion, self._build_confirmation_reply("address", payload, lang)
+                ),
                 intent=ext.intent,
                 confidence=ext.confidence,
                 model_name=model_name,
@@ -999,7 +1026,9 @@ class ConversationService:
             return self._safe_finalize_reply(
                 conv,
                 lang=lang,
-                reply_text=self._build_confirmation_reply("payment_mode", payload, lang),
+                reply_text=self._pick_any_lang_reply(
+                    lang, ext.reply_suggestion, self._build_confirmation_reply("payment_mode", payload, lang)
+                ),
                 intent=ext.intent,
                 confidence=ext.confidence,
                 model_name=model_name,
@@ -1016,7 +1045,9 @@ class ConversationService:
             return self._safe_finalize_reply(
                 conv,
                 lang=lang,
-                reply_text=self._build_confirmation_reply("rto", payload, lang),
+                reply_text=self._pick_any_lang_reply(
+                    lang, ext.reply_suggestion, self._build_confirmation_reply("rto", payload, lang)
+                ),
                 intent=ext.intent,
                 confidence=ext.confidence,
                 model_name=model_name,

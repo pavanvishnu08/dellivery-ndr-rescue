@@ -19,7 +19,7 @@ ConversationState = Literal[
     "opted_out",
 ]
 
-SupportedLanguage = Literal["en", "hinglish", "hi", "ta"]
+SupportedLanguage = str  # ISO-639-1 code or romanized label (e.g. en, hinglish, hi, ta, te, kn, bn, es, etc.)
 
 AgentIntent = Literal[
     "reschedule_delivery",

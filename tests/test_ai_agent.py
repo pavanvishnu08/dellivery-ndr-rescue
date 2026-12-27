@@ -466,3 +466,61 @@ async def test_gemini_ndr_agent_parses_structured_json_and_handles_invalid_json(
     assert bad_res.error_code == "INVALID_STRUCTURED_OUTPUT"
     assert bad_res.extraction is None
     assert bad_res.prompt_tokens is None
+
+
+@pytest.mark.asyncio
+async def test_any_language_support_script_detection_and_reply_suggestion(tmp_path: Path) -> None:
+    from app.agents.guardrails import infer_language_from_script
+
+    assert infer_language_from_script("రేపు సాయంత్రం పంపండి") == "te"
+    assert infer_language_from_script("ನಾಳೆ ಸಂಜೆ ಕಳುಹಿಸಿ") == "kn"
+    assert infer_language_from_script("কাল সন্ধ্যায় পাঠান") == "bn"
+    assert infer_language_from_script("നാളെ വൈകുന്നേരം") == "ml"
+    assert infer_language_from_script("કાલે સાંજે મોકલો") == "gu"
+
+    db, shipment, ndr = _setup_db_and_shipment(tmp_path)
+    agent = ScriptedAgent(
+        [
+            AgentTurnResult(
+                extraction=StructuredExtraction(
+                    intent="reschedule_delivery",
+                    language="es",
+                    requested_day_offset=1,
+                    requested_time_slot="evening",
+                    confidence=0.95,
+                    reply_suggestion="Por favor confirme: reprogramar su entrega para mañana por la tarde?",
+                ),
+                model_name="mock-gemini-test",
+            ),
+            # Unsafe promise in foreign reply_suggestion must still fall back safely!
+            AgentTurnResult(
+                extraction=StructuredExtraction(
+                    intent="reschedule_delivery",
+                    language="fr",
+                    requested_day_offset=1,
+                    requested_time_slot="morning",
+                    confidence=0.95,
+                    reply_suggestion="We will give a 50% discount and guaranteed delivery tomorrow!",
+                ),
+                model_name="mock-gemini-test",
+            ),
+        ]
+    )
+    svc = ConversationService(db, agent)
+
+    s_es = svc.start_conversation(shipment=shipment, ndr_event=ndr)
+    r_es = await svc.handle_customer_message(
+        s_es.conversation_id, "Entregar mañana por la tarde", now_utc=TUESDAY_UTC
+    )
+    assert r_es.language == "es"
+    assert r_es.state == "awaiting_confirmation"
+    assert "reprogramar" in (r_es.reply_text or "").lower()
+
+    s_fr = svc.start_conversation(shipment=shipment, ndr_event=ndr)
+    r_fr = await svc.handle_customer_message(
+        s_fr.conversation_id, "Livrer demain matin", now_utc=TUESDAY_UTC
+    )
+    assert r_fr.language == "fr"
+    assert "discount" not in (r_fr.reply_text or "").lower()
+    assert "guaranteed" not in (r_fr.reply_text or "").lower()
+

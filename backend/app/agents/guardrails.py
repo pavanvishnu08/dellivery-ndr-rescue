@@ -6,9 +6,21 @@ import re
 
 from app.schemas.conversation import SupportedLanguage
 
-# Script detection ranges
+# Script detection ranges (Indian & global scripts)
 _DEVANAGARI_RE = re.compile(r"[\u0900-\u097F]")
 _TAMIL_RE = re.compile(r"[\u0B80-\u0BFF]")
+_TELUGU_RE = re.compile(r"[\u0C00-\u0C7F]")
+_KANNADA_RE = re.compile(r"[\u0C80-\u0CFF]")
+_MALAYALAM_RE = re.compile(r"[\u0D00-\u0D7F]")
+_BENGALI_RE = re.compile(r"[\u0980-\u09FF]")
+_GUJARATI_RE = re.compile(r"[\u0A80-\u0AFF]")
+_GURMUKHI_RE = re.compile(r"[\u0A00-\u0A7F]")
+_ODIA_RE = re.compile(r"[\u0B00-\u0B7F]")
+_ARABIC_RE = re.compile(r"[\u0600-\u06FF]")
+_CJK_RE = re.compile(r"[\u4E00-\u9FFF]")
+_JAPANESE_RE = re.compile(r"[\u3040-\u30FF]")
+_KOREAN_RE = re.compile(r"[\uAC00-\uD7AF]")
+_CYRILLIC_RE = re.compile(r"[\u0400-\u04FF]")
 
 # Roman-script Hinglish markers observed in pilot pack + common conversational tokens
 _HINGLISH_MARKERS_RE = re.compile(
@@ -22,13 +34,14 @@ _HINGLISH_MARKERS_RE = re.compile(
     re.IGNORECASE,
 )
 
-# Opt-out detection across English, Hinglish, Hindi, Tamil
+# Opt-out detection across English, Hinglish, Hindi, Tamil, Telugu, Kannada, Malayalam, Bengali, Gujarati, and common global terms
 _OPT_OUT_RE = re.compile(
     r"(?i)(^\s*stop\s*[!.?]*$|"
     r"\bstop\s+(?:messaging|messages?|bhejna|sending|texting)\b|"
-    r"\b(?:unsubscribe|do not message|don't message|bhejna band karo|message band karo|msg mat karo|band karo)\b|"
+    r"\b(?:unsubscribe|do not message|don't message|bhejna band karo|message band karo|msg mat karo|band karo|detener|arrêter|basta)\b|"
     r"मैसेज\s*बंद|संदेश\s*बंद|मत\s*भेजो|"
-    r"செய்தி.*நிறுத்த|அனுப்ப\s*வேண்டாம்|நிறுத்து)"
+    r"செய்தி.*நிறுத்த|அனுப்ப\s*வேண்டாம்|நிறுத்து|"
+    r"ఆపండి|పంపకండి|ನಿಲ್ಲಿಸಿ|നിർത്തുക|বন্ধ\s*করুন|બંધ\s*કરો)"
 )
 
 # Abusive / inappropriate language detection across all 4 languages
@@ -89,11 +102,35 @@ _VAGUE_ACK_RE = re.compile(r"(?i)^\s*(?:ok|okay|k|hmm|fine|accha|achha|thik|thee
 def infer_language_from_script(
     text: str, fallback: SupportedLanguage | None = None
 ) -> SupportedLanguage:
-    """Infer customer language from Unicode script and Hinglish markers."""
+    """Infer customer language from Unicode script and Hinglish markers (supports global scripts)."""
     if _TAMIL_RE.search(text):
         return "ta"
+    if _TELUGU_RE.search(text):
+        return "te"
+    if _KANNADA_RE.search(text):
+        return "kn"
+    if _MALAYALAM_RE.search(text):
+        return "ml"
+    if _BENGALI_RE.search(text):
+        return "bn"
+    if _GUJARATI_RE.search(text):
+        return "gu"
+    if _GURMUKHI_RE.search(text):
+        return "pa"
+    if _ODIA_RE.search(text):
+        return "or"
     if _DEVANAGARI_RE.search(text):
         return "hi"
+    if _JAPANESE_RE.search(text):
+        return "ja"
+    if _KOREAN_RE.search(text):
+        return "ko"
+    if _CJK_RE.search(text):
+        return "zh"
+    if _ARABIC_RE.search(text):
+        return "ar"
+    if _CYRILLIC_RE.search(text):
+        return "ru"
     if _HINGLISH_MARKERS_RE.search(text):
         return "hinglish"
     return fallback or "en"
