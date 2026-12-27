@@ -2,6 +2,7 @@
 
 from fastapi import APIRouter
 
+from app.api.routes.chat import router as chat_router
 from app.api.routes.eval import router as eval_router
 from app.api.routes.health import router as health_router
 from app.api.routes.ops import router as ops_router
@@ -12,3 +13,4 @@ api_router.include_router(health_router)
 api_router.include_router(webhooks_router)
 api_router.include_router(ops_router)
 api_router.include_router(eval_router)
+api_router.include_router(chat_router)

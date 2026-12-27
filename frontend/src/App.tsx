@@ -4,6 +4,7 @@ import { useHealthCheck } from "./hooks/useHealthCheck";
 import { AppShell } from "./layouts/AppShell";
 import { AnalyticsPage } from "./pages/AnalyticsPage";
 import { ConversationsPage } from "./pages/ConversationsPage";
+import { CustomerChatPage } from "./pages/CustomerChatPage";
 import { OverviewPage } from "./pages/OverviewPage";
 import { ShipmentDetailPage } from "./pages/ShipmentDetailPage";
 import { ShipmentsPage } from "./pages/ShipmentsPage";
@@ -18,6 +19,15 @@ const ROUTE_TITLES: Record<ConsoleRoute, string> = {
 };
 
 export const App: React.FC = () => {
+  const isCustomerChat = window.location.pathname.startsWith("/chat");
+  if (isCustomerChat) {
+    return <CustomerChatPage />;
+  }
+
+  return <OpsConsoleApp />;
+};
+
+const OpsConsoleApp: React.FC = () => {
   const health = useHealthCheck();
   const [route, setRoute] = useState<ConsoleRoute>("overview");
   const [selectedAwb, setSelectedAwb] = useState<string | null>(null);

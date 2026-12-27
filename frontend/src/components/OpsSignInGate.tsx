@@ -96,6 +96,14 @@ export const OpsSignInGate: React.FC<OpsSignInGateProps> = ({ onAuthenticated })
       <p className="mt-4 text-[11px] text-slate-400">
         Credentials are kept in browser <span className="font-mono">sessionStorage</span> only and never hardcoded in frontend source.
       </p>
+      <div className="mt-4 border-t border-slate-100 pt-3 text-center">
+        <a
+          href="/chat"
+          className="text-xs font-medium text-brand-700 hover:underline"
+        >
+          Open Customer Web Chat (/chat) →
+        </a>
+      </div>
     </div>
   );
 };
